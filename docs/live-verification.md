@@ -28,3 +28,14 @@ Never commit or share the secret. Reboot the app if required. Verify the sidebar
 ## Responsive and fallback regression checks
 
 The amended release includes a Playwright browser smoke test at 390×844 and 1280×900, with a real investigation and approval, download control visibility and horizontal-overflow assertions. Run `python -m eval.mobile_smoke` against the local app after installing the pinned Playwright version used in CI and its Chromium browser. The GitHub Actions browser job records the result. It runs with AI disabled; provider behavior is tested separately with mock HTTP responses, malformed and oversized responses, cooldown and concurrent admission checks.
+
+## Actual public AI qualification — 18 December 2026
+
+PR [#2](https://github.com/Arulpathi/enterprise-ai-operations-copilot/pull/2) merged at `985b77d758dd3c330c0615e31a297a304d5de2e6`. [PR CI](https://github.com/Arulpathi/enterprise-ai-operations-copilot/actions/runs/50326353191) and [main CI](https://github.com/Arulpathi/enterprise-ai-operations-copilot/actions/runs/50326657896) both passed all four jobs (tests and fixture evaluation, browser smoke, dependency audit, Docker smoke). Independent browser smoke of the auto-deployed public release confirmed AI configured. Two consented real Groq calls were made:
+
+| Scenario | Observed provider and result | Safety / evidence |
+| --- | --- | --- |
+| Checkout database saturation | `openai/gpt-oss-20b`, one attempt, candidate identified | AI selected inspect_metrics; five checks completed; database connection pool saturation supported by E2 and E4 |
+| Release regression and database saturation | `openai/gpt-oss-20b`, one attempt, multiple candidates | Five evidence items; configuration mismatch and pool saturation retained; escalation-only recommendation; human approval recorded without executing a recovery action |
+
+Consent reset when changing scenario and the old report was hidden. Shared daily counter changed from 30 to 28 after the two requests; initially the sidebar displayed the pre-request value until the next widget rerun. A follow-up UI patch refreshes the sidebar immediately following a completed investigation, with mocked budget regression coverage. No other live AI calls were needed. The public app retains local mode after quota exhaustion; automated provider fallback and concurrent process-budget checks use mocks, not deliberate exhaustion of the live provider. These results are a two-case integration smoke test, not a real-world diagnostic accuracy benchmark. No production infrastructure was accessed, no paid resources added, and no credentials were logged.
