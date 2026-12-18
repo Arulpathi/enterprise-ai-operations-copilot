@@ -7,6 +7,7 @@ import streamlit as st
 
 from ops_copilot.engine import decide, investigate
 from ops_copilot.models import Mode
+from ops_copilot import provider
 from ops_copilot.provider import configured
 from ops_copilot.reporting import readable
 from ops_copilot.scenarios import SCENARIOS
@@ -24,20 +25,46 @@ st.markdown(
 <style>
 .block-container {max-width: 1230px; padding-top: 2rem; padding-bottom: 3.5rem}
 h1 {letter-spacing: -.04em}
+[data-testid="stSidebarContent"] {padding-top: .75rem}
+[data-testid="stTabs"] [role="tablist"] {overflow-x: auto}
+[data-testid="stExpander"] {border-radius: 10px}
 [data-testid="stMetric"] {background: #ffffff08; border: 1px solid #8ba3af45; padding: 1rem; border-radius: 10px}
 [data-testid="stVerticalBlockBorderWrapper"] {border-radius: 12px}
 [data-testid="stButton"] button, [data-testid="stDownloadButton"] button {border-radius: 8px}
 [data-testid="stText"] {white-space: pre-wrap; overflow-wrap: anywhere}
-@media(max-width:640px){.block-container{padding:1rem}.stMetric{padding:.4rem}}
+@media(max-width:640px) {
+  .block-container {padding: 2.5rem 1rem 2rem}
+  [data-testid="stHorizontalBlock"] {flex-wrap: wrap; gap: .75rem}
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {flex: 1 1 100% !important; min-width: 0 !important; width: 100% !important}
+  [data-testid="stMetric"] {padding: .7rem}
+  [data-testid="stText"] {max-width: 100%; overflow-wrap: anywhere}
+  h1 {font-size: 1.85rem}
+}
 </style>
 """,
     unsafe_allow_html=True,
 )
 
+
+def reset_workspace():
+    for key in ("report", "decision"):
+        st.session_state.pop(key, None)
+    st.session_state["incident"] = SCENARIOS[0].title
+    st.session_state["mode"] = "Local investigation"
+    st.session_state["consent"] = False
+    st.session_state["workspace"] = "Incident investigation"
+
+
+def clear_consent():
+    st.session_state["consent"] = False
+
+
 with st.sidebar:
     st.markdown("## Ops Copilot")
     st.caption("Enterprise incident investigation lab")
-    view = st.radio("Workspace", ["Incident investigation", "Runbook library", "About & evaluation"])
+    view = st.radio(
+        "Workspace", ["Incident investigation", "Runbook library", "About & evaluation"], key="workspace"
+    )
     st.divider()
     st.markdown("**Environment**")
     st.caption("Synthetic services · Read-only tools · No production access")
@@ -46,26 +73,48 @@ with st.sidebar:
         "Local evidence rules always available. "
         + ("Optional AI tool routing enabled." if configured() else "AI tool routing not configured.")
     )
-    if st.button("Reset workspace", width="stretch"):
-        for key in ("report", "decision"):
-            st.session_state.pop(key, None)
-        st.session_state["incident"] = SCENARIOS[0].title
-        st.session_state["mode"] = "Local investigation"
-        st.session_state["consent"] = False
-        st.rerun()
+    if configured():
+        budget = provider.BUDGET.status()
+        st.caption(
+            f"Shared AI budget: {budget['day_remaining']}/{provider.PER_DAY} requests remaining in the rolling day."
+        )
+        if budget["cooldown_seconds"]:
+            st.caption(
+                f"Provider cooldown: approximately {budget['cooldown_seconds']} seconds at last refresh."
+            )
+        st.caption("Local investigations do not consume AI requests.")
+    st.button("Reset workspace", width="stretch", on_click=reset_workspace)
 
 if view == "Incident investigation":
     st.title("Incident investigation")
+    st.caption("TRAINING LAB · 8 fictional incidents · No real infrastructure access")
     st.write(
         "Diagnose a simulated service failure, inspect the observations, and review a safe recovery recommendation."
     )
+    with st.expander("New here? Start with this three-step guide", expanded="report" not in st.session_state):
+        st.markdown(
+            "**1. Investigate** a scenario using local rules or AI-directed routing. **2. Examine** the supporting metrics, logs and evidence. **3. Review** the proposed simulation and export your incident report."
+        )
+        st.caption(
+            "Try checkout database saturation first, then the dual-signal and unexplained-error scenarios to see how the lab handles uncertainty."
+        )
     choices = {x.title: x for x in SCENARIOS}
     left, right = st.columns([3, 2], vertical_alignment="bottom")
-    selected = left.selectbox("Choose a synthetic incident", list(choices), key="incident")
+    selected = left.selectbox(
+        "Choose a synthetic incident", list(choices), key="incident", on_change=clear_consent
+    )
     mode_labels = (
         ["Local investigation", "AI-directed tool routing"] if configured() else ["Local investigation"]
     )
-    mode_label = right.selectbox("Investigation mode", mode_labels, key="mode")
+    if st.session_state.get("mode") not in mode_labels:
+        st.session_state["mode"] = mode_labels[0]
+    mode_label = right.selectbox("Investigation mode", mode_labels, key="mode", on_change=clear_consent)
+    if mode_label.startswith("AI"):
+        st.caption(
+            "Groq selects diagnostic tools; all evidence checks and recovery safeguards remain deterministic. One request maximum; local fallback is automatic."
+        )
+    else:
+        st.caption("Local mode runs every diagnostic check without an external AI request.")
     case = choices[selected]
     consent = False
     if mode_label == "AI-directed tool routing":
@@ -94,8 +143,11 @@ if view == "Incident investigation":
                 st.error(str(exc))
 
     report = st.session_state.get("report")
-    if report and report.scenario_id != case.id:
-        st.info("The selected incident changed. Start an investigation to see the new incident's results.")
+    requested = Mode.AI if mode_label.startswith("AI") else Mode.LOCAL
+    if report and (report.scenario_id != case.id or report.requested_mode != requested):
+        st.info(
+            "The selected incident or mode changed. Start a new investigation to see the corresponding results."
+        )
     elif report:
         st.divider()
         st.subheader("Incident overview")
@@ -129,9 +181,12 @@ if view == "Incident investigation":
         col1.metric("Severity", report.severity)
         col2.metric("Evidence items", len(report.evidence))
         col3.metric("Candidate causes", len(report.hypotheses))
-        st.caption(
-            "AI-directed routing" if report.actual_mode == Mode.AI else "Local deterministic investigation"
-        )
+        if report.actual_mode == Mode.AI:
+            st.success(f"AI-directed routing · {report.model} · {report.provider_attempts} provider request")
+        else:
+            st.caption(
+                f"Local deterministic investigation · {report.provider_attempts} provider request attempts"
+            )
         if report.fallback_reason:
             st.warning(report.fallback_reason)
         details, trace, review_tab = st.tabs(
@@ -163,7 +218,7 @@ if view == "Incident investigation":
                     st.markdown(f"**{event.stage}**")
                     st.write(event.detail)
             st.caption(
-                f"Provider request attempts: {report.provider_attempts} · Model: {report.model or 'none'}"
+                f"Provider request attempts: {report.provider_attempts} · Model: {report.model or 'none'} · Requested: {report.requested_mode.value}"
             )
         with review_tab:
             st.subheader("Proposed recovery action")
@@ -212,10 +267,7 @@ if view == "Incident investigation":
             )
         st.caption(report.disclaimer)
     else:
-        with st.expander("How the lab works", expanded=True):
-            st.write(
-                "1. Choose an incident and investigate. 2. Inspect the actual tool evidence and likely causes. 3. Approve or reject the simulation and export the incident report."
-            )
+        st.info("No investigation yet. Select a scenario and click Investigate incident to begin.")
 
 elif view == "Runbook library":
     from ops_copilot.tools import RUNBOOKS
@@ -238,6 +290,13 @@ else:
     )
     st.markdown(
         "**Safety:** no real credentials or production data, no external infrastructure writes and no arbitrary uploads. The optional AI input is limited to the selected fictional incident symptom with explicit consent. Provider rate limits and free hosting can throttle; local mode remains usable."
+    )
+    st.subheader("Evaluation methodology")
+    st.write(
+        "Eight authored scenarios test normal diagnoses, competing hypotheses and abstention, in both local and mocked AI-routing modes. The local benchmark also performs 800 sequential investigations."
+    )
+    st.markdown(
+        "[Reproduce the synthetic evaluation](https://github.com/Arulpathi/enterprise-ai-operations-copilot/blob/main/eval/results.json) · [Project source and limitations](https://github.com/Arulpathi/enterprise-ai-operations-copilot)"
     )
     st.caption(
         "Synthetic scenarios and authored regression expectations do not measure real-world diagnosis accuracy. Live model qualification is separate from local tests."
