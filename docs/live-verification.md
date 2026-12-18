@@ -45,3 +45,24 @@ Consent reset when changing scenario and the old report was hidden. Shared daily
 Adds a second public workspace for authorized sanitized technical observations, with manual/CSV/JSON metrics, pasted/uploaded TXT/LOG, fixed-pattern evidence extraction, independent observed dependency/release status, human dry-run review and JSON/TXT reports. The AI provider receives fixed diagnostic categories only; it prioritizes evidence collected locally, not open-ended root-cause generation. The existing practice lab and its private API remain available.
 
 Local verification: 73 automated tests passed (one existing TestClient deprecation warning), including eight custom authored cases, malformed input and data bounds, best-effort redaction, provider request allowlist/consent/quota fallback, UI state and test-lab telemetry capture. The eight practice fixtures still pass in both local and mocked AI mode. The local loopback test script issued 24 actual HTTP requests to an artificial service fault, measured 0%, 50%, 100% errors over the three stages, and generated a valid incident report after parsing the captured logs and metrics. This is controlled fault injection, not production outage data. Live deployment checks are recorded separately after deployment.
+
+## Final public acceptance — 18 December 2026
+
+PR [#4](https://github.com/Arulpathi/enterprise-ai-operations-copilot/pull/4) merged at `78da702c5844beaede79f99d0ae1f0c646f390e2`. PR and main CI passed 4/4 ([50335033099](https://github.com/Arulpathi/enterprise-ai-operations-copilot/actions/runs/50335033099), [50335345733](https://github.com/Arulpathi/enterprise-ai-operations-copilot/actions/runs/50335345733)). The first rollout showed an import error despite a clean-build CI pass. PR [#5](https://github.com/Arulpathi/enterprise-ai-operations-copilot/pull/5) triggered a fresh Streamlit dependency build with unchanged pinned versions; merged at `09689a96df4b6d378eee1ed8feef09e7da2e2482`. [PR CI](https://github.com/Arulpathi/enterprise-ai-operations-copilot/actions/runs/50336123521) and [main CI](https://github.com/Arulpathi/enterprise-ai-operations-copilot/actions/runs/50336433500) passed 4/4. Public startup and custom workspace recovered.
+
+A real consented custom-example Groq request succeeded with `openai/gpt-oss-20b` (one provider request; counter 30 → 29), five evidence items, and database pool saturation supported by E2 and E4. Human dry-run approval locked the decision and reset cleared the report and consent. This is the third actual provider request observed across the release smoke tests, not a production incident benchmark.
+
+Final file-driven public acceptance, using `python -m eval.capture_incident` outputs from a controlled local 24-request HTTP fault experiment:
+
+| Check | Observed outcome |
+| --- | --- |
+| Public .log and .csv upload | Both actual files accepted and retained simultaneously |
+| Metrics parsing | Three measured points (0%, 50%, 100% errors); latest p95 0.703 ms, CPU 91.836% |
+| Log parsing | 12 DB_POOL_EXHAUSTED matching lines, source lines 1–12; raw log text excluded |
+| Candidate and trace | Database connection pool saturation (E2/E4), five evidence items and all five evidence tools, Critical severity |
+| Human review | Dry-run approved; approve/reject locked; no actual system modified |
+| Report exports | Both download events completed; JSON parsed and validated (5,185 bytes); readable UTF-8 text inspected (3,089 bytes), decision and evidence matched, captured raw log timestamp absent |
+| Reset | Uploads, report, consent cleared; Local investigation selected, empty inputs, disabled investigate button |
+| Request budget | Local mode, 0 provider attempts; shared counter remained 29/30 |
+
+All checks above were independently observed on the existing public Streamlit app, without owner login. The supplied independent dependency observation reflects the intentional lab fault; the app cannot independently inspect production or establish definitive root cause. No live monitoring connector, automatic remediation, real production data, paid resources, or concurrent public load certification. Free plan capacity and provider quotas remain subject to their respective provider terms. This completes technical acceptance for the release; no new features are required. Owner authorized the assistant to run final acceptance and proceed to the next planned project.
