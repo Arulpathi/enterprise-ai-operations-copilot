@@ -81,7 +81,12 @@ def custom_smoke(page, width):
     page.get_by_text(
         "Enter observations or load the example to begin. No real infrastructure is accessed."
     ).wait_for(timeout=30000)
-    assert page.get_by_role("textbox", name="Incident title").input_value() == ""
+    expect(page.get_by_role("textbox", name="Incident title")).to_have_value("", timeout=30000)
+    expect(page.get_by_role("textbox", name="Sanitized log text (optional)")).to_have_value("", timeout=30000)
+    # Confirm re-opening file input does not restore the previous upload.
+    page.get_by_text("Upload log file", exact=True).click()
+    expect(page.locator("input[type=file]")).to_have_count(1, timeout=30000)
+    expect(page.get_by_text("sample.log", exact=True)).to_have_count(0, timeout=30000)
     return measured
 
 

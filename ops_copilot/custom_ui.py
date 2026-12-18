@@ -36,6 +36,30 @@ def clear_custom_workspace():
     for key in list(st.session_state):
         if key.startswith("custom_"):
             del st.session_state[key]
+    # Rotate upload widget identity so the browser cannot reattach an old file.
+    st.session_state["upload_generation"] = st.session_state.get("upload_generation", 0) + 1
+
+
+def reset_custom_inputs():
+    clear_custom_workspace()
+    # Explicitly replace the frontend widget values on an in-place reset.
+    # Deleting server state alone can leave an existing text widget populated.
+    st.session_state.update(
+        custom_title="",
+        custom_service="",
+        custom_description="",
+        custom_logs="",
+        custom_log_source="Paste log text",
+        custom_metric_source="No metrics",
+        custom_error=None,
+        custom_latency=None,
+        custom_cpu=None,
+        custom_deployment="Unknown / not checked",
+        custom_dependency="Unknown / not checked",
+        custom_mode="Local investigation",
+        custom_safe=False,
+        custom_consent=False,
+    )
 
 
 def invalidate_custom():
@@ -46,7 +70,7 @@ def invalidate_custom():
 
 
 def load_sample():
-    clear_custom_workspace()
+    reset_custom_inputs()
     st.session_state.update(
         custom_title="Checkout API timing out (fictional sample)",
         custom_service="checkout-api",
@@ -82,9 +106,7 @@ def render_custom_workspace(render_report):
     )
     left, right = st.columns(2)
     left.button("Load example incident", key="custom_sample", on_click=load_sample, width="stretch")
-    right.button(
-        "Clear custom workspace", key="custom_clear", on_click=clear_custom_workspace, width="stretch"
-    )
+    right.button("Clear custom workspace", key="custom_clear", on_click=reset_custom_inputs, width="stretch")
     with st.expander("How to use and sample files"):
         st.markdown(
             "1. Enter an incident label and supply logs, metrics, or observed system status. "
@@ -150,7 +172,7 @@ def render_custom_workspace(render_report):
             log_upload = st.file_uploader(
                 "Sanitized log file (.log or .txt)",
                 type=["log", "txt"],
-                key="custom_log_file",
+                key=f"custom_log_file_{st.session_state.get('upload_generation', 0)}",
                 on_change=invalidate_custom,
             )
         st.caption(
@@ -199,7 +221,7 @@ def render_custom_workspace(render_report):
             metric_upload = st.file_uploader(
                 "Metrics file (.csv or .json)",
                 type=["csv", "json"],
-                key="custom_metric_file",
+                key=f"custom_metric_file_{st.session_state.get('upload_generation', 0)}",
                 on_change=invalidate_custom,
             )
         st.subheader("Independent observations")

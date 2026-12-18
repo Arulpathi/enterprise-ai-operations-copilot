@@ -150,5 +150,9 @@ def test_custom_file_upload_and_report_metrics(monkeypatch):
     ui.checkbox(key="custom_safe").check().run()
     next(b for b in ui.button if b.label == "Investigate custom incident").click().run()
     assert not ui.exception and not ui.error and len(ui.session_state.custom_report_metrics) == 3
+    old_keys = [u.key for u in ui.get("file_uploader")]
     next(b for b in ui.button if b.label == "Clear custom workspace").click().run()
-    assert "custom_log_file" not in ui.session_state and "custom_metric_file" not in ui.session_state
+    assert all(key not in ui.session_state for key in old_keys)
+    ui.radio(key="custom_log_source").set_value("Upload log file").run()
+    assert ui.get("file_uploader")[0].key not in old_keys
+    assert not ui.get("file_uploader")[0].value
