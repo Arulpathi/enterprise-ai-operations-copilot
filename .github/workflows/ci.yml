@@ -68,3 +68,27 @@ jobs:
           docker stats --no-stream api
       - if: always()
         run: docker rm -f ui api || true
+  browser-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt playwright==1.62.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Mobile and desktop investigation workflow
+        env:
+          OPS_AI_ENABLED: "false"
+        run: |
+          streamlit run app.py --server.address 127.0.0.1 --server.port 8501 --server.headless true >/tmp/ops-streamlit.log 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8501/_stcore/health; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8501/_stcore/health
+          python -m eval.mobile_smoke

@@ -19,3 +19,36 @@ def test_public_workflow():
     assert not ui.exception
     ui.sidebar.radio[0].set_value("About & evaluation").run()
     assert not ui.exception
+
+
+def test_ai_mode_requires_consent_and_clears_stale_report(monkeypatch):
+    from ops_copilot import engine, provider
+    from ops_copilot.models import Mode, ToolName
+
+    monkeypatch.setenv("OPS_AI_ENABLED", "true")
+    monkeypatch.setenv("GROQ_API_KEY", "test-only-key")
+    monkeypatch.setattr(provider, "BUDGET", provider.Budget())
+    original = engine.investigate
+    monkeypatch.setattr(
+        engine,
+        "investigate",
+        lambda scenario, mode, consent: original(
+            scenario, mode, consent, planner=lambda _: (ToolName.DEPENDENCIES,)
+        ),
+    )
+    ui = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=30).run()
+    ui.selectbox(key="mode").set_value("AI-directed tool routing").run()
+    assert next(b for b in ui.button if b.label == "Investigate incident").disabled
+    ui.checkbox(key="consent").check().run()
+    next(b for b in ui.button if b.label == "Investigate incident").click().run()
+    assert not ui.exception and ui.session_state.report.actual_mode == Mode.AI
+    assert ui.session_state.report.evidence[0].tool == ToolName.DEPENDENCIES
+    ui.selectbox(key="incident").set_value("Release configuration regression").run()
+    assert not ui.checkbox(key="consent").value
+    assert next(b for b in ui.button if b.label == "Investigate incident").disabled
+    assert not any(b.label == "Approve simulation" for b in ui.button)
+    ui.sidebar.radio[0].set_value("Runbook library").run()
+    next(b for b in ui.button if b.label == "Reset workspace").click().run()
+    assert ui.sidebar.radio[0].value == "Incident investigation"
+    assert ui.selectbox(key="mode").value == "Local investigation"
+    assert "report" not in ui.session_state

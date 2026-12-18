@@ -4,6 +4,8 @@ An interactive **synthetic incident investigation lab** for IT operations and si
 
 ## Try it
 
+**[Open the live application](https://enterprise-ai-operations-copilot.streamlit.app/)** — no login or personal API key required for local investigation.
+
 Choose one of eight scenarios, investigate, inspect metrics and evidence, review the proposed recovery, and download the incident report. The public workspace is designed for free hosting with no account or API key needed in local mode.
 
 - Six singly supported incident patterns (database, release, dependency, capacity, authentication, queue)
@@ -49,7 +51,7 @@ Docker: `docker build -t ops-copilot .` and `docker run --rm -p 8501:8501 --memo
 
 ## Optional AI routing
 
-Disabled by default. Set environment variables `OPS_AI_ENABLED=true` and `GROQ_API_KEY` only on a confirmed free-tier Groq account. The application uses at most one API attempt per investigation, with a process-local budget of two attempts per minute and 30 per rolling 24 hours. These limits are not shared across workers or restarts; provider account limits are authoritative. No key is necessary for local investigation. Live provider qualification is separate from mocked adapter tests.
+Disabled by default. Set environment variables `OPS_AI_ENABLED=true` and `GROQ_API_KEY` only on a confirmed free-tier Groq account. The application uses at most one API attempt per investigation, with a process-local budget of two attempts per minute and 30 per rolling 24 hours. Provider rate limits trigger a bounded cooldown honoring numeric Retry-After; authorization failures pause attempts for five minutes. No retries or unverified output. These limits are not shared across workers or restarts; provider account limits are authoritative. No key is necessary for local investigation. Live provider qualification is separate from mocked adapter tests. See [deployment verification and secure AI setup](docs/live-verification.md).
 
 ## Evaluation
 
@@ -57,6 +59,6 @@ Disabled by default. Set environment variables `OPS_AI_ENABLED=true` and `GROQ_A
 
 ## Deployment
 
-Use [Streamlit Community Cloud](https://share.streamlit.io/) with the repository's `main` branch, `app.py`, Python 3.12, and no secrets for initial deployment. Keep the GitHub repo private unless the owner explicitly chooses otherwise; set only the app's viewing permissions to public. No database or additional paid service is required. Optional AI may be enabled after live testing and confirmation of free-only quota. Hosting and provider free-tier availability can change.
+Use [Streamlit Community Cloud](https://share.streamlit.io/) with the repository's `main` branch, `app.py`, Python 3.12, and no secrets for initial deployment. The owner-created GitHub repository and deployed app are public; never commit secrets, real incident records or private data. No database or additional paid service is required. Optional AI may be enabled after live testing and confirmation of free-only quota. Hosting and provider free-tier availability can change.
 
 See [security and limitations](docs/security.md).

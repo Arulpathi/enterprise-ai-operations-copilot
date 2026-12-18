@@ -2,6 +2,7 @@
 
 from collections import deque
 import json
+import math
 import os
 import threading
 import time
@@ -14,6 +15,10 @@ from ops_copilot.tools import DESCRIPTIONS
 
 MODEL = "openai/gpt-oss-20b"
 ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
+PER_MINUTE = 2
+PER_DAY = 30
+MAX_RESPONSE_BYTES = 65536
+MAX_COMPLETION_TOKENS = 1024
 
 
 class ProviderUnavailable(RuntimeError):
@@ -29,15 +34,44 @@ class Budget:
         self._clock = clock
         self._requests = deque()
         self._lock = threading.Lock()
+        self._blocked_until = 0.0
+
+    def _prune(self, now):
+        while self._requests and now - self._requests[0] >= 86400:
+            self._requests.popleft()
+
+    def status(self):
+        with self._lock:
+            now = self._clock()
+            self._prune(now)
+            return {
+                "minute_remaining": max(0, PER_MINUTE - sum(now - t < 60 for t in self._requests)),
+                "day_remaining": max(0, PER_DAY - len(self._requests)),
+                "cooldown_seconds": max(0, math.ceil(self._blocked_until - now)),
+            }
+
+    def cooldown(self, seconds: float):
+        with self._lock:
+            self._blocked_until = max(self._blocked_until, self._clock() + seconds)
 
     def reserve(self):
         with self._lock:
             now = self._clock()
-            while self._requests and now - self._requests[0] >= 86400:
-                self._requests.popleft()
-            if len(self._requests) >= 30 or sum(now - t < 60 for t in self._requests) >= 2:
+            self._prune(now)
+            if now < self._blocked_until:
+                raise ProviderUnavailable("AI provider cooldown active; local investigation used.")
+            if len(self._requests) >= PER_DAY or sum(now - t < 60 for t in self._requests) >= PER_MINUTE:
                 raise ProviderUnavailable("Shared AI budget reached; local investigation remains available.")
             self._requests.append(now)
+
+
+def retry_delay(value: str | None) -> float:
+    """Use a conservative cooldown; reject malformed or non-finite values."""
+    try:
+        number = float(value or "")
+    except ValueError:
+        return 60.0
+    return min(86400.0, max(60.0, number)) if math.isfinite(number) else 60.0
 
 
 BUDGET = Budget()
@@ -94,21 +128,41 @@ def choose_tools(case: Scenario) -> tuple[ToolName, ...]:
             for name, description in DESCRIPTIONS.items()
         ],
         "tool_choice": "required",
-        "max_completion_tokens": 550,
+        "max_completion_tokens": MAX_COMPLETION_TOKENS,
+        "reasoning_effort": "low",
         "temperature": 0.1,
     }
     try:
         with httpx.Client(timeout=httpx.Timeout(12.0, connect=5.0), follow_redirects=False) as client:
-            resp = client.post(
-                ENDPOINT, json=payload, headers={"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}"}
-            )
-            if resp.status_code != 200:
-                raise ProviderUnavailable(
-                    "AI provider unavailable or rate limited; local checks used.", attempted=True
-                )
-            if len(resp.content) > 65536:
-                raise ProviderUnavailable("AI planner response exceeded the allowed size.", attempted=True)
-            return parse_calls(resp.json())
+            with client.stream(
+                "POST",
+                ENDPOINT,
+                json=payload,
+                headers={"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}"},
+            ) as resp:
+                if resp.status_code == 429:
+                    BUDGET.cooldown(retry_delay(resp.headers.get("Retry-After")))
+                    raise ProviderUnavailable(
+                        "AI provider rate limit reached; local investigation used.", attempted=True
+                    )
+                if resp.status_code in (401, 403):
+                    BUDGET.cooldown(300)
+                    raise ProviderUnavailable(
+                        "AI provider authorization unavailable; local investigation used.", attempted=True
+                    )
+                if resp.status_code != 200:
+                    raise ProviderUnavailable(
+                        "AI provider unavailable; local investigation used.", attempted=True
+                    )
+                content = bytearray()
+                started = time.monotonic()
+                for chunk in resp.iter_bytes():
+                    if len(content) + len(chunk) > MAX_RESPONSE_BYTES or time.monotonic() - started > 15.0:
+                        raise ProviderUnavailable(
+                            "AI planner response exceeded the allowed budget.", attempted=True
+                        )
+                    content.extend(chunk)
+                return parse_calls(json.loads(content))
     except (httpx.HTTPError, ValueError) as exc:
         raise ProviderUnavailable(
             "AI provider unavailable or returned an invalid response.", attempted=True
