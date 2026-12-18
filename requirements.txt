@@ -1,3 +1,4 @@
+# Release 2026-12-18: refresh the Streamlit runtime after the custom incident module update.
 streamlit==1.68.0
 pandas==2.3.3
 fastapi==0.141.1
