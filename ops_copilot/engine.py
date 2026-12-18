@@ -85,9 +85,38 @@ def investigate(
         if tool not in plan:
             evidence.append(inspect(case, tool))
             events.append(Event(stage="Required verification", detail=f"{tool.value} → {evidence[-1].id}"))
+    return assemble_report(
+        case.id, case.title, case.service, mode, actual, model, attempts, fallback, evidence, events
+    )
+
+
+def assemble_report(
+    case_id,
+    title,
+    service,
+    mode,
+    actual,
+    model,
+    attempts,
+    fallback,
+    evidence,
+    events,
+    *,
+    custom=False,
+    context_note=None,
+) -> Report:
+    """Shared deterministic diagnosis/review contract for both workspaces."""
     found = hypotheses_from(evidence)
     signals = {s for e in evidence for s in e.signals}
-    severity = "Critical" if "critical" in signals else "High" if "elevated" in signals else "Low"
+    severity = (
+        "Critical"
+        if "critical" in signals
+        else "High"
+        if "elevated" in signals
+        else "Unknown"
+        if custom and "metrics_available" not in signals
+        else "Low"
+    )
     if len(found) == 1:
         idea = found[0]
         _, action, check = RUNBOOKS[idea.id]
@@ -103,9 +132,10 @@ def investigate(
         Event(stage="Approval gate", detail="Await human review of simulation-only recommendation.")
     )
     return Report(
-        scenario_id=case.id,
-        title=case.title,
-        service=case.service,
+        scenario_id=case_id,
+        title=title,
+        service=service,
+        context_note=context_note,
         requested_mode=mode,
         actual_mode=actual,
         model=model,
@@ -122,6 +152,12 @@ def investigate(
             evidence_ids=refs,
         ),
         events=tuple(events),
+        disclaimer=(
+            "User-provided observations, not independently verified. Known patterns only; hypotheses are not proven root causes. Review suggestions; no actions are executed."
+            if custom
+            else "Synthetic training data. Hypotheses are evidence-backed indicators, not proven production root causes."
+        ),
+        source="custom" if custom else "practice",
     )
 
 
@@ -131,9 +167,7 @@ def decide(report: Report, prior: Decision | None, approve: bool) -> Decision:
             "This proposal has already been reviewed. Start a new investigation to review again."
         )
     if not approve:
-        return Decision(
-            outcome="Rejected", message="The synthetic recommendation was rejected. No action taken."
-        )
+        return Decision(outcome="Rejected", message="The recommendation was rejected. No action taken.")
     if report.status != "Candidate identified":
         return Decision(
             outcome="Escalation recorded",

@@ -1,10 +1,67 @@
-"""Optional real-browser local viewport smoke; run with Playwright and Chromium installed.
+"""Real-browser local viewport smoke; run with Playwright and Chromium installed.
 
 Start the app on localhost with AI disabled. Does not contact external providers.
 """
 
 import argparse
 from playwright.sync_api import sync_playwright
+
+from ops_copilot.custom import SAMPLE_CSV, SAMPLE_LOGS
+
+
+def widths(page):
+    result = page.evaluate("""() => {
+        const main = document.querySelector('[data-testid="stMain"]');
+        return {viewport: window.innerWidth, document: document.documentElement.scrollWidth,
+                main: main ? main.clientWidth : 0, scroll: main ? main.scrollWidth : 0};
+    }""")
+    assert result["document"] <= result["viewport"] + 1, result
+    assert result["scroll"] <= result["main"] + 1, result
+    return result
+
+
+def custom_smoke(page, width):
+    sidebar = page.get_by_test_id("stSidebar")
+    open_button = page.get_by_test_id("stExpandSidebarButton")
+    if open_button.is_visible():
+        open_button.click()
+    sidebar.get_by_text("Custom incident", exact=True).click()
+    page.get_by_role("heading", name="Custom incident", exact=True).wait_for(timeout=30000)
+    if width < 640:
+        collapse = page.get_by_test_id("stSidebarCollapseButton")
+        if collapse.is_visible():
+            collapse.click()
+    page.get_by_role("button", name="Load example incident").click()
+    page.get_by_text("Upload log file", exact=True).click()
+    page.locator("input[type=file]").set_input_files(
+        {"name": "sample.log", "mimeType": "text/plain", "buffer": SAMPLE_LOGS.encode()}
+    )
+    page.get_by_text("sample.log", exact=True).wait_for(timeout=30000)
+    page.get_by_text("Upload CSV / JSON", exact=True).click()
+    page.locator("input[type=file]").nth(1).set_input_files(
+        {"name": "metrics.csv", "mimeType": "text/csv", "buffer": SAMPLE_CSV.encode()}
+    )
+    page.get_by_text("metrics.csv", exact=True).wait_for(timeout=30000)
+    page.get_by_text(
+        "I confirm that I am authorized to use these inputs and that they contain no confidential or personal data.",
+        exact=True,
+    ).click()
+    page.get_by_role("button", name="Investigate custom incident").click()
+    page.get_by_role("heading", name="Custom incident overview").wait_for(timeout=30000)
+    page.get_by_text("Database connection pool saturation", exact=True).wait_for(timeout=30000)
+    page.get_by_role("tab", name="Recovery review").click()
+    page.get_by_role("button", name="Approve simulation").click()
+    page.get_by_text("Reviewer approved the simulated recommendation. No real system was modified.").wait_for(
+        timeout=30000
+    )
+    assert page.get_by_role("button", name="Download incident JSON").is_visible()
+    measured = widths(page)
+    page.get_by_role("button", name="Clear custom workspace").click()
+    page.get_by_text(
+        "Enter observations or load the example to begin. No real infrastructure is accessed."
+    ).wait_for(timeout=30000)
+    assert page.get_by_role("textbox", name="Incident title").input_value() == ""
+    return measured
 
 
 def smoke(url: str, executable: str | None):
@@ -24,15 +81,16 @@ def smoke(url: str, executable: str | None):
             ).wait_for(timeout=30000)
             assert not page.get_by_role("button", name="Approve simulation").is_enabled()
             assert page.get_by_role("button", name="Download incident JSON").is_visible()
-            widths = page.evaluate("""() => {
-                const main = document.querySelector('[data-testid="stMain"]');
-                return {viewport: window.innerWidth, document: document.documentElement.scrollWidth,
-                        main: main ? main.clientWidth : 0, scroll: main ? main.scrollWidth : 0};
-            }""")
-            assert widths["document"] <= widths["viewport"] + 1, widths
-            assert widths["scroll"] <= widths["main"] + 1, widths
+            practice_widths = widths(page)
+            custom_widths = custom_smoke(page, width)
             results.append(
-                {"viewport": f"{width}x{height}", "investigation_approval": "pass", "widths": widths}
+                {
+                    "viewport": f"{width}x{height}",
+                    "investigation_approval": "pass",
+                    "widths": practice_widths,
+                    "custom_upload_investigation_review_reset": "pass",
+                    "custom_widths": custom_widths,
+                }
             )
             page.close()
         browser.close()
