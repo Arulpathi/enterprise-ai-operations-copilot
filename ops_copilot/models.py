@@ -1,6 +1,7 @@
 """Strict contracts shared by the UI, API, and agent."""
 
 from enum import StrEnum
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -49,9 +50,11 @@ class Event(StrictModel):
 
 
 class Report(StrictModel):
+    source: Literal["practice", "custom"] = "practice"
     scenario_id: str
     title: str
     service: str
+    context_note: str | None = None
     requested_mode: Mode
     actual_mode: Mode
     model: str | None = None

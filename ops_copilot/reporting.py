@@ -3,11 +3,14 @@ from ops_copilot.models import Decision, Report
 
 def readable(report: Report, decision: Decision | None) -> str:
     lines = [
-        "OPS COPILOT — SYNTHETIC INCIDENT REPORT",
+        "OPS COPILOT — CUSTOM INCIDENT REPORT"
+        if report.source == "custom"
+        else "OPS COPILOT — SYNTHETIC INCIDENT REPORT",
         report.disclaimer,
         "",
         f"Incident: {report.title}",
         f"Service: {report.service}",
+        *([f"Reporter context (not evidence): {report.context_note}"] if report.context_note else []),
         f"Severity: {report.severity}",
         f"Requested mode: {report.requested_mode.value}",
         f"Actual mode: {report.actual_mode.value}",

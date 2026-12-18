@@ -14,6 +14,29 @@ from ops_copilot.scenarios import Scenario
 from ops_copilot.tools import DESCRIPTIONS
 
 MODEL = "openai/gpt-oss-20b"
+# A strict outbound allowlist: custom input text and numeric telemetry never enter a prompt.
+CUSTOM_SIGNALS = frozenset(
+    {
+        "CONFIG_MISSING",
+        "DB_POOL_EXHAUSTED",
+        "UPSTREAM_TIMEOUT",
+        "CPU_OVERLOAD",
+        "SERVICE_TOKEN_EXPIRED",
+        "QUEUE_BACKLOG",
+        "recent_deploy",
+        "pool_saturated",
+        "timeout",
+        "cpu_high",
+        "auth_rejected",
+        "backlog",
+        "critical",
+        "elevated",
+        "metrics_available",
+        "logs_available",
+        "deployment_available",
+        "dependency_available",
+    }
+)
 ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 PER_MINUTE = 2
 PER_DAY = 30
@@ -101,6 +124,21 @@ def parse_calls(data: dict) -> tuple[ToolName, ...]:
 
 
 def choose_tools(case: Scenario) -> tuple[ToolName, ...]:
+    return _request_plan(
+        f"Synthetic incident: {case.service}. Symptom: {case.symptom} Choose diagnostic tools."
+    )
+
+
+def choose_custom_tools(signals: frozenset[str]) -> tuple[ToolName, ...]:
+    if not signals <= CUSTOM_SIGNALS:
+        raise ProviderUnavailable("Unrecognized diagnostic signal; local investigation used.")
+    summary = ", ".join(sorted(signals)) or "none"
+    return _request_plan(
+        f"Custom incident; fixed diagnostic signal categories: {summary}. Choose diagnostic tools."
+    )
+
+
+def _request_plan(prompt: str) -> tuple[ToolName, ...]:
     if not configured():
         raise ProviderUnavailable("AI provider is not enabled on this deployment.")
     BUDGET.reserve()
@@ -109,11 +147,11 @@ def choose_tools(case: Scenario) -> tuple[ToolName, ...]:
         "messages": [
             {
                 "role": "system",
-                "content": "You are a read-only incident triage planner in a fictional training simulator. Select one to five relevant tools using function calls with empty JSON arguments. Do not propose production commands or answer in prose.",
+                "content": "You are a read-only incident triage planner. Inputs are synthetic scenarios or fixed diagnostic signal categories from user-provided evidence. Select one to five relevant tools using function calls with empty JSON arguments. Do not propose production commands or answer in prose.",
             },
             {
                 "role": "user",
-                "content": f"Synthetic incident: {case.service}. Symptom: {case.symptom} Choose diagnostic tools.",
+                "content": prompt,
             },
         ],
         "tools": [
