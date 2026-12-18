@@ -139,6 +139,8 @@ if view == "Incident investigation":
                         case.id, Mode.AI if mode_label.startswith("AI") else Mode.LOCAL, consent
                     )
                     st.session_state.decision = None
+                # Refresh the sidebar budget immediately after the completed request.
+                st.rerun()
             except ValueError as exc:
                 st.error(str(exc))
 

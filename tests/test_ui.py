@@ -29,12 +29,15 @@ def test_ai_mode_requires_consent_and_clears_stale_report(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "test-only-key")
     monkeypatch.setattr(provider, "BUDGET", provider.Budget())
     original = engine.investigate
+
+    def mock_planner(_):
+        provider.BUDGET.reserve()
+        return (ToolName.DEPENDENCIES,)
+
     monkeypatch.setattr(
         engine,
         "investigate",
-        lambda scenario, mode, consent: original(
-            scenario, mode, consent, planner=lambda _: (ToolName.DEPENDENCIES,)
-        ),
+        lambda scenario, mode, consent: original(scenario, mode, consent, planner=mock_planner),
     )
     ui = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=30).run()
     ui.selectbox(key="mode").set_value("AI-directed tool routing").run()
@@ -43,6 +46,8 @@ def test_ai_mode_requires_consent_and_clears_stale_report(monkeypatch):
     next(b for b in ui.button if b.label == "Investigate incident").click().run()
     assert not ui.exception and ui.session_state.report.actual_mode == Mode.AI
     assert ui.session_state.report.evidence[0].tool == ToolName.DEPENDENCIES
+    assert any("29/30 requests remaining" in c.value for c in ui.sidebar.caption)
+    assert provider.BUDGET.status()["day_remaining"] == 29
     ui.selectbox(key="incident").set_value("Release configuration regression").run()
     assert not ui.checkbox(key="consent").value
     assert next(b for b in ui.button if b.label == "Investigate incident").disabled
