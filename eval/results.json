@@ -1,0 +1,81 @@
+{
+  "scope": "Authored synthetic fixtures; not held-out real incident accuracy.",
+  "cases": [
+    {
+      "scenario": "db-pool",
+      "severity": "Critical",
+      "hypotheses": [
+        "db_pool"
+      ],
+      "local_pass": true,
+      "mocked_router_pass": true
+    },
+    {
+      "scenario": "bad-deploy",
+      "severity": "Critical",
+      "hypotheses": [
+        "bad_deploy"
+      ],
+      "local_pass": true,
+      "mocked_router_pass": true
+    },
+    {
+      "scenario": "upstream",
+      "severity": "Critical",
+      "hypotheses": [
+        "upstream"
+      ],
+      "local_pass": true,
+      "mocked_router_pass": true
+    },
+    {
+      "scenario": "capacity",
+      "severity": "Critical",
+      "hypotheses": [
+        "capacity"
+      ],
+      "local_pass": true,
+      "mocked_router_pass": true
+    },
+    {
+      "scenario": "auth-expiry",
+      "severity": "Critical",
+      "hypotheses": [
+        "auth"
+      ],
+      "local_pass": true,
+      "mocked_router_pass": true
+    },
+    {
+      "scenario": "queue-backlog",
+      "severity": "High",
+      "hypotheses": [
+        "queue"
+      ],
+      "local_pass": true,
+      "mocked_router_pass": true
+    },
+    {
+      "scenario": "multiple-signals",
+      "severity": "Critical",
+      "hypotheses": [
+        "bad_deploy",
+        "db_pool"
+      ],
+      "local_pass": true,
+      "mocked_router_pass": true
+    },
+    {
+      "scenario": "unknown",
+      "severity": "High",
+      "hypotheses": [],
+      "local_pass": true,
+      "mocked_router_pass": true
+    }
+  ],
+  "local_passed": 8,
+  "mocked_router_passed": 8,
+  "live_provider_requests": 0,
+  "sequential_capacity_runs": 800,
+  "elapsed_seconds_local_environment": 0.0266
+}
