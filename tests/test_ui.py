@@ -124,3 +124,31 @@ def test_custom_ai_consent_is_cleared_and_no_raw_query_sent(monkeypatch):
     assert not ui.checkbox(key="custom_consent").value and not ui.checkbox(key="custom_safe").value
     ui.sidebar.radio[0].set_value("Runbook library").run()
     assert "custom_logs" not in ui.session_state
+
+
+def test_custom_file_upload_and_report_metrics(monkeypatch):
+    from ops_copilot.custom import SAMPLE_LOGS, SAMPLE_CSV, SAMPLE_JSON
+
+    monkeypatch.setenv("OPS_AI_ENABLED", "false")
+    ui = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=30).run()
+    ui.sidebar.radio[0].set_value("Custom incident").run()
+    next(b for b in ui.button if b.label == "Load example incident").click().run()
+    ui.radio(key="custom_log_source").set_value("Upload log file").run()
+    ui.get("file_uploader")[0].upload("sample.log", SAMPLE_LOGS.encode(), "text/plain").run()
+    ui.radio(key="custom_metric_source").set_value("Upload CSV / JSON").run()
+    ui.get("file_uploader")[1].upload("metrics.csv", SAMPLE_CSV.encode(), "text/csv").run()
+    assert not ui.exception
+    ui.checkbox(key="custom_safe").check().run()
+    next(b for b in ui.button if b.label == "Investigate custom incident").click().run()
+    assert not ui.exception, ui.exception
+    assert not ui.error, ui.error
+    assert ui.session_state.custom_report.hypotheses[0].id == "db_pool"
+    assert len(ui.session_state.custom_report_metrics) == 3
+    # Changing a file invalidates the report. Replace CSV with JSON and re-investigate.
+    ui.get("file_uploader")[1].set_value(("metrics.json", SAMPLE_JSON.encode(), "application/json")).run()
+    assert "custom_report" not in ui.session_state
+    ui.checkbox(key="custom_safe").check().run()
+    next(b for b in ui.button if b.label == "Investigate custom incident").click().run()
+    assert not ui.exception and not ui.error and len(ui.session_state.custom_report_metrics) == 3
+    next(b for b in ui.button if b.label == "Clear custom workspace").click().run()
+    assert "custom_log_file" not in ui.session_state and "custom_metric_file" not in ui.session_state

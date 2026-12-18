@@ -91,4 +91,4 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:8501/_stcore/health
-          python -m eval.mobile_smoke
+          python -m eval.mobile_smoke || { cat /tmp/ops-streamlit.log; exit 1; }

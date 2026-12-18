@@ -4,7 +4,8 @@ Start the app on localhost with AI disabled. Does not contact external providers
 """
 
 import argparse
-from playwright.sync_api import sync_playwright
+import re
+from playwright.sync_api import expect, sync_playwright
 
 from ops_copilot.custom import SAMPLE_CSV, SAMPLE_LOGS
 
@@ -20,6 +21,15 @@ def widths(page):
     return result
 
 
+def wait_for_upload(page, filename):
+    page.get_by_text(filename, exact=True).wait_for(timeout=30000)
+    # Streamlit displays a file chip before the upload-triggered server rerun finishes.
+    expect(page.get_by_test_id("stFileChipIconSpinner")).to_have_count(0, timeout=30000)
+    expect(page.get_by_test_id("stStatusWidgetRunningIcon")).to_have_count(0, timeout=30000)
+    # Allow the completed widget-state update to reach the browser before another rerun.
+    page.wait_for_timeout(600)
+
+
 def custom_smoke(page, width):
     sidebar = page.get_by_test_id("stSidebar")
     open_button = page.get_by_test_id("stExpandSidebarButton")
@@ -32,22 +42,33 @@ def custom_smoke(page, width):
         if collapse.is_visible():
             collapse.click()
     page.get_by_role("button", name="Load example incident").click()
+    expect(page.get_by_role("textbox", name="Incident title")).to_have_value(
+        re.compile("^Checkout"), timeout=30000
+    )
     page.get_by_text("Upload log file", exact=True).click()
     page.locator("input[type=file]").set_input_files(
         {"name": "sample.log", "mimeType": "text/plain", "buffer": SAMPLE_LOGS.encode()}
     )
-    page.get_by_text("sample.log", exact=True).wait_for(timeout=30000)
+    wait_for_upload(page, "sample.log")
     page.get_by_text("Upload CSV / JSON", exact=True).click()
     page.locator("input[type=file]").nth(1).set_input_files(
         {"name": "metrics.csv", "mimeType": "text/csv", "buffer": SAMPLE_CSV.encode()}
     )
-    page.get_by_text("metrics.csv", exact=True).wait_for(timeout=30000)
+    wait_for_upload(page, "metrics.csv")
     page.get_by_text(
         "I confirm that I am authorized to use these inputs and that they contain no confidential or personal data.",
         exact=True,
     ).click()
-    page.get_by_role("button", name="Investigate custom incident").click()
-    page.get_by_role("heading", name="Custom incident overview").wait_for(timeout=30000)
+    submit = page.get_by_role("button", name="Investigate custom incident")
+    expect(submit).to_be_enabled(timeout=30000)
+    expect(page.get_by_test_id("stStatusWidgetRunningIcon")).to_have_count(0, timeout=30000)
+    submit.click()
+    try:
+        page.get_by_role("heading", name="Custom incident overview").wait_for(timeout=30000)
+    except Exception:
+        # Synthetic CI input only, useful to distinguish app validation errors from a UI race.
+        print("Custom workflow DOM on failure:\n", page.get_by_test_id("stMain").inner_text(), flush=True)
+        raise
     page.get_by_text("Database connection pool saturation", exact=True).wait_for(timeout=30000)
     page.get_by_role("tab", name="Recovery review").click()
     page.get_by_role("button", name="Approve simulation").click()
